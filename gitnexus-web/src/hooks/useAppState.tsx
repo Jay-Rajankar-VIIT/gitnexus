@@ -8,6 +8,8 @@ import type { IngestionWorkerApi } from '../workers/ingestion.worker';
 import type { FileEntry } from '../services/zip';
 import type { EmbeddingProgress, SemanticSearchResult } from '../core/embeddings/types';
 import type { LLMSettings, ProviderConfig, AgentStreamChunk, ChatMessage, ToolCallInfo, MessageStep } from '../core/llm/types';
+import type { ReviewLanguage, CodeReviewReport, ReviewProgress } from '../core/llm/review-types';
+import { runCodeReviewPipeline } from '../core/llm/code-review-agent';
 import { loadSettings, getActiveProviderConfig, saveSettings } from '../core/llm/settings-service';
 import type { AgentMessage } from '../core/llm/agent';
 import { DEFAULT_VISIBLE_EDGES, type EdgeType } from '../lib/constants';
@@ -167,6 +169,13 @@ interface AppState {
   backendRepo: string | null;
   setBackendMode: (mode: boolean) => void;
   setBackendRepo: (repo: string | null) => void;
+
+  // Code Review state
+  reviewReport: CodeReviewReport | null;
+  reviewProgress: ReviewProgress | null;
+  isReviewRunning: boolean;
+  reviewError: string | null;
+  startCodeReview: (language?: ReviewLanguage) => Promise<void>;
 }
 
 const AppStateContext = createContext<AppState | null>(null);
@@ -301,6 +310,12 @@ export const AppStateProvider = ({ children }: { children: ReactNode }) => {
   // Backend mode
   const [isBackendMode, setIsBackendMode] = useState(false);
   const [backendRepo, setBackendRepo] = useState<string | null>(null);
+
+  // Code Review state
+  const [reviewReport, setReviewReport] = useState<CodeReviewReport | null>(null);
+  const [reviewProgress, setReviewProgress] = useState<ReviewProgress | null>(null);
+  const [isReviewRunning, setIsReviewRunning] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
 
   const normalizePath = useCallback((p: string) => {
     return p.replace(/\\/g, '/').replace(/^\.?\//, '');
@@ -1023,6 +1038,38 @@ export const AppStateProvider = ({ children }: { children: ReactNode }) => {
     setCodeReferenceFocus(null);
   }, []);
 
+  const startCodeReview = useCallback(async (language: ReviewLanguage = 'auto') => {
+    const config = getActiveProviderConfig();
+    if (!config) {
+      setReviewError('Please configure an LLM provider in settings.');
+      return;
+    }
+    if (fileContents.size === 0) {
+      setReviewError('No code loaded. Please load a repository first.');
+      return;
+    }
+
+    setIsReviewRunning(true);
+    setReviewError(null);
+    setReviewReport(null);
+
+    try {
+      const report = await runCodeReviewPipeline(
+        config,
+        fileContents,
+        projectName || 'project',
+        language,
+        (progress) => setReviewProgress(progress),
+      );
+      setReviewReport(report);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setReviewError(message);
+    } finally {
+      setIsReviewRunning(false);
+    }
+  }, [fileContents, projectName]);
+
   const toggleLabelVisibility = useCallback((label: NodeLabel) => {
     setVisibleLabels(prev => {
       if (prev.includes(label)) {
@@ -1129,6 +1176,12 @@ export const AppStateProvider = ({ children }: { children: ReactNode }) => {
     backendRepo,
     setBackendMode: setIsBackendMode,
     setBackendRepo,
+    // Code Review
+    reviewReport,
+    reviewProgress,
+    isReviewRunning,
+    reviewError,
+    startCodeReview,
   };
 
   return (
