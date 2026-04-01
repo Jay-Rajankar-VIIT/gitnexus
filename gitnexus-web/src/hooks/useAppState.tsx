@@ -17,6 +17,7 @@ import type { ReviewSubmissionRequest, SynthesizedReviewReport } from '../core/r
 export type ViewMode = 'onboarding' | 'loading' | 'exploring';
 export type RightPanelTab = 'code' | 'chat';
 export type EmbeddingStatus = 'idle' | 'loading' | 'embedding' | 'indexing' | 'ready' | 'error';
+const MAX_REVIEW_REFERENCES = 100;
 
 export interface QueryResult {
   rows: Record<string, any>[];
@@ -1029,7 +1030,7 @@ export const AppStateProvider = ({ children }: { children: ReactNode }) => {
       setCodePanelOpen(true);
 
       // add line-level references for findings
-      for (const finding of report.findings.slice(0, 100)) {
+      for (const finding of report.findings.slice(0, MAX_REVIEW_REFERENCES)) {
         const resolvedPath = resolveFilePath(finding.filePath);
         if (!resolvedPath) continue;
         addCodeReference({

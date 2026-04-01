@@ -8,6 +8,8 @@ import type {
 
 const CATEGORIES: ReviewCategory[] = ['bug', 'security', 'performance', 'style'];
 const SEVERITIES: ReviewSeverity[] = ['critical', 'high', 'medium', 'low', 'info'];
+const CONFIDENCE_BASE_WEIGHT = 0.5;
+const CONFIDENCE_MULTIPLIER = 0.5;
 
 const severityWeight: Record<ReviewSeverity, number> = {
   critical: 25,
@@ -47,17 +49,19 @@ const createStats = (findings: NormalizedReviewFinding[]): ReviewSummaryStats =>
 
 const calculateQualityScore = (findings: NormalizedReviewFinding[]): number => {
   const penalty = findings.reduce((sum, f) => {
-    const confidenceFactor = 0.5 + (f.confidence * 0.5);
+    const confidenceFactor = CONFIDENCE_BASE_WEIGHT + (f.confidence * CONFIDENCE_MULTIPLIER);
     return sum + (severityWeight[f.severity] * confidenceFactor);
   }, 0);
 
   return Math.max(0, Math.round(100 - penalty));
 };
 
+const displayLineNumber = (line: number): number => Math.max(1, line);
+
 const formatFinding = (finding: NormalizedReviewFinding): string => {
   const line =
     typeof finding.startLine === 'number'
-      ? `:${finding.startLine + 1}${typeof finding.endLine === 'number' && finding.endLine !== finding.startLine ? `-${finding.endLine + 1}` : ''}`
+      ? `:${displayLineNumber(finding.startLine)}${typeof finding.endLine === 'number' && finding.endLine !== finding.startLine ? `-${displayLineNumber(finding.endLine)}` : ''}`
       : '';
   return `- [${finding.severity.toUpperCase()}] ${finding.filePath}${line}\n  Evidence: ${finding.evidence}\n  Recommendation: ${finding.recommendation}`;
 };
@@ -110,7 +114,7 @@ export const synthesizeReviewReport = (
     for (const finding of entries) {
       const line =
         typeof finding.startLine === 'number'
-          ? `${finding.startLine + 1}${typeof finding.endLine === 'number' && finding.endLine !== finding.startLine ? `-${finding.endLine + 1}` : ''}`
+          ? `${displayLineNumber(finding.startLine)}${typeof finding.endLine === 'number' && finding.endLine !== finding.startLine ? `-${displayLineNumber(finding.endLine)}` : ''}`
           : '-';
       textLines.push(
         `  - [${finding.severity}] ${finding.filePath}:${line} :: ${finding.recommendation}`,

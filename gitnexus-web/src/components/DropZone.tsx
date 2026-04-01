@@ -7,6 +7,8 @@ import { BackendRepoSelector } from './BackendRepoSelector';
 import JSZip from 'jszip';
 import { shouldIgnorePath } from '../config/ignore-service';
 
+export type DropZoneTab = 'zip' | 'github' | 'review' | 'local';
+
 interface DropZoneProps {
   onFileSelect: (file: File) => void;
   onGitClone?: (files: FileEntry[]) => void;
@@ -19,7 +21,7 @@ interface DropZoneProps {
 
 export const DropZone = ({ onFileSelect, onGitClone, backendRepos, isBackendConnected, backendUrl, onSelectBackendRepo, onSubmitReview }: DropZoneProps) => {
   const [isDragging, setIsDragging] = useState(false);
-  const [activeTab, setActiveTab] = useState<'zip' | 'github' | 'review' | 'local'>('zip');
+  const [activeTab, setActiveTab] = useState<DropZoneTab>('zip');
   const [githubUrl, setGithubUrl] = useState('');
   const [githubToken, setGithubToken] = useState('');
   const [showToken, setShowToken] = useState(false);

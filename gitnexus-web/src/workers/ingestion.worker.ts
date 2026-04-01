@@ -57,6 +57,8 @@ let enrichmentCancelled = false;
 
 // Chat cancellation flag
 let chatCancelled = false;
+const MAX_REVIEW_FILES = 25;
+const MAX_REVIEW_CONTENT_LENGTH = 8000;
 
 // ============================================================
 // HTTP helpers for backend mode
@@ -770,13 +772,14 @@ const workerApi = {
       throw new Error('No files provided for review.');
     }
 
-    const snippetCap = 25;
     const snippets = request.files
       .filter((f) => f.path && typeof f.content === 'string')
-      .slice(0, snippetCap)
+      .slice(0, MAX_REVIEW_FILES)
       .map((f) => ({
         filePath: f.path,
-        content: f.content.length > 8000 ? `${f.content.slice(0, 8000)}\n...` : f.content,
+        content: f.content.length > MAX_REVIEW_CONTENT_LENGTH
+          ? `${f.content.slice(0, MAX_REVIEW_CONTENT_LENGTH)}\n...`
+          : f.content,
       }));
 
     const rawByCategory = await runAiReviewPipeline(

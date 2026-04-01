@@ -8,6 +8,7 @@ import type {
 
 const CATEGORY_ORDER: ReviewCategory[] = ['bug', 'security', 'performance', 'style'];
 const SEVERITY_ORDER: ReviewSeverity[] = ['critical', 'high', 'medium', 'low', 'info'];
+const DUPLICATE_CONFIDENCE_BOOST = 0.05;
 
 const normalizeCategory = (value: string | undefined, fallback: ReviewCategory): ReviewCategory => {
   if (!value) return fallback;
@@ -31,6 +32,9 @@ const toConfidence = (value: number | undefined): number => {
   if (typeof value !== 'number' || Number.isNaN(value)) return 0.6;
   return Math.min(1, Math.max(0, value));
 };
+
+const mergeConfidenceWithBoost = (a: number, b: number): number =>
+  Math.min(1, Math.max(a, b) + DUPLICATE_CONFIDENCE_BOOST);
 
 const findingKey = (finding: NormalizedReviewFinding): string => {
   return [
@@ -78,7 +82,7 @@ export const normalizeAndDeduplicateFindings = (
       merged.set(key, {
         ...existing,
         severity: strongerSeverity,
-        confidence: Math.min(1, Math.max(existing.confidence, normalized.confidence) + 0.05),
+        confidence: mergeConfidenceWithBoost(existing.confidence, normalized.confidence),
         evidence: existing.evidence.length >= normalized.evidence.length ? existing.evidence : normalized.evidence,
         category: existing.category,
         sources: Array.from(sourceSet),

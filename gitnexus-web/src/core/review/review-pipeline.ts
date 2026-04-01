@@ -22,8 +22,20 @@ const CATEGORY_PROMPTS: Record<ReviewCategory, string> = {
 const extractJsonBlock = (text: string): string => {
   const fenced = text.match(/```json\s*([\s\S]*?)```/i);
   if (fenced?.[1]) return fenced[1].trim();
-  const arrayMatch = text.match(/\[[\s\S]*\]/);
-  return arrayMatch ? arrayMatch[0] : '[]';
+  const firstBracket = text.indexOf('[');
+  if (firstBracket === -1) return '[]';
+  let depth = 0;
+  for (let i = firstBracket; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '[') depth += 1;
+    if (ch === ']') {
+      depth -= 1;
+      if (depth === 0) {
+        return text.slice(firstBracket, i + 1);
+      }
+    }
+  }
+  return '[]';
 };
 
 const parseFindings = (raw: string): RawReviewFinding[] => {
