@@ -32,12 +32,14 @@ const AppContent = () => {
     refreshLLMSettings,
     initializeAgent,
     startEmbeddings,
-    embeddingStatus,
     codeReferences,
     selectedNode,
     isCodePanelOpen,
     setBackendMode,
     setBackendRepo,
+    submitReview,
+    setRightPanelOpen,
+    setRightPanelTab,
   } = useAppState();
 
   const backend = useBackend();
@@ -136,6 +138,43 @@ const AppContent = () => {
     graphCanvasRef.current?.focusNode(nodeId);
   }, []);
 
+  const handleReviewSubmission = useCallback(async (payload: {
+    files: FileEntry[];
+    language: string;
+    projectContext?: string;
+    projectName?: string;
+  }) => {
+    setViewMode('loading');
+    setProgress({ phase: 'extracting', percent: 0, message: 'Preparing review submission...' });
+    setProjectName(payload.projectName || 'review-submission');
+
+    try {
+      const result = await runPipelineFromFiles(payload.files, (p) => setProgress(p));
+      setGraph(result.graph);
+      setFileContents(result.fileContents);
+      await submitReview({
+        files: payload.files,
+        language: payload.language,
+        projectContext: payload.projectContext,
+        projectName: payload.projectName,
+      });
+      setViewMode('exploring');
+      setRightPanelOpen(true);
+      setRightPanelTab('chat');
+    } catch (error) {
+      setProgress({
+        phase: 'error',
+        percent: 0,
+        message: 'Review submission failed',
+        detail: error instanceof Error ? error.message : 'Unknown error',
+      });
+      setTimeout(() => {
+        setViewMode('onboarding');
+        setProgress(null);
+      }, 3000);
+    }
+  }, [runPipelineFromFiles, submitReview]);
+
   const handleSelectBackendRepo = useCallback(async (repoName: string) => {
     setViewMode('loading');
     setProjectName(repoName);
@@ -203,6 +242,7 @@ const AppContent = () => {
       <DropZone
         onFileSelect={handleFileSelect}
         onGitClone={handleGitClone}
+        onSubmitReview={handleReviewSubmission}
         backendRepos={backend.repos}
         isBackendConnected={backend.isConnected}
         backendUrl={backend.backendUrl}

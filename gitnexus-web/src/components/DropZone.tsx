@@ -1,9 +1,11 @@
 import { useState, useCallback, useEffect, useRef, DragEvent } from 'react';
-import { Upload, FileArchive, Github, Loader2, ArrowRight, Key, Eye, EyeOff, Server } from 'lucide-react';
+import { Upload, FileArchive, Github, Loader2, ArrowRight, Key, Eye, EyeOff, Server, FileCode2 } from 'lucide-react';
 import { cloneRepository, parseGitHubUrl } from '../services/git-clone';
 import { FileEntry } from '../services/zip';
 import { BackendRepo } from '../services/backend';
 import { BackendRepoSelector } from './BackendRepoSelector';
+import JSZip from 'jszip';
+import { shouldIgnorePath } from '../config/ignore-service';
 
 interface DropZoneProps {
   onFileSelect: (file: File) => void;
@@ -12,17 +14,23 @@ interface DropZoneProps {
   isBackendConnected?: boolean;
   backendUrl?: string;
   onSelectBackendRepo?: (repoName: string) => void;
+  onSubmitReview?: (payload: { files: FileEntry[]; language: string; projectContext?: string; projectName?: string }) => void;
 }
 
-export const DropZone = ({ onFileSelect, onGitClone, backendRepos, isBackendConnected, backendUrl, onSelectBackendRepo }: DropZoneProps) => {
+export const DropZone = ({ onFileSelect, onGitClone, backendRepos, isBackendConnected, backendUrl, onSelectBackendRepo, onSubmitReview }: DropZoneProps) => {
   const [isDragging, setIsDragging] = useState(false);
-  const [activeTab, setActiveTab] = useState<'zip' | 'github' | 'local'>('zip');
+  const [activeTab, setActiveTab] = useState<'zip' | 'github' | 'review' | 'local'>('zip');
   const [githubUrl, setGithubUrl] = useState('');
   const [githubToken, setGithubToken] = useState('');
   const [showToken, setShowToken] = useState(false);
   const [isCloning, setIsCloning] = useState(false);
   const [cloneProgress, setCloneProgress] = useState({ phase: '', percent: 0 });
   const [error, setError] = useState<string | null>(null);
+  const [reviewLanguage, setReviewLanguage] = useState('typescript');
+  const [reviewContext, setReviewContext] = useState('');
+  const [reviewZipName, setReviewZipName] = useState('');
+  const [reviewFiles, setReviewFiles] = useState<FileEntry[]>([]);
+  const [isReviewPreparing, setIsReviewPreparing] = useState(false);
 
   const hasAutoSwitched = useRef(false);
   useEffect(() => {
@@ -121,6 +129,54 @@ export const DropZone = ({ onFileSelect, onGitClone, backendRepos, isBackendConn
     }
   };
 
+  const handleReviewZipInput = useCallback(async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    const file = files[0];
+    if (!file.name.endsWith('.zip')) {
+      setError('Please select a .zip file for review');
+      return;
+    }
+
+    setError(null);
+    setIsReviewPreparing(true);
+    try {
+      const zip = await JSZip.loadAsync(file);
+      const parsed: FileEntry[] = [];
+      const tasks: Promise<void>[] = [];
+      zip.forEach((relativePath, entry) => {
+        if (entry.dir) return;
+        if (shouldIgnorePath(relativePath)) return;
+        tasks.push(
+          entry.async('string').then((content) => {
+            parsed.push({ path: relativePath, content });
+          }),
+        );
+      });
+      await Promise.all(tasks);
+      setReviewZipName(file.name.replace(/\.zip$/i, ''));
+      setReviewFiles(parsed);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to parse ZIP');
+    } finally {
+      setIsReviewPreparing(false);
+    }
+  }, []);
+
+  const handleSubmitReview = useCallback(() => {
+    if (!onSubmitReview) return;
+    if (reviewFiles.length === 0) {
+      setError('Upload a ZIP file before submitting a review');
+      return;
+    }
+    onSubmitReview({
+      files: reviewFiles,
+      language: reviewLanguage,
+      projectContext: reviewContext.trim() || undefined,
+      projectName: reviewZipName || 'review-submission',
+    });
+  }, [onSubmitReview, reviewFiles, reviewLanguage, reviewContext, reviewZipName]);
+
   return (
     <div className="flex items-center justify-center min-h-screen p-8 bg-void">
       {/* Background gradient effects */}
@@ -159,6 +215,20 @@ export const DropZone = ({ onFileSelect, onGitClone, backendRepos, isBackendConn
           >
             <Github className="w-4 h-4" />
             GitHub URL
+          </button>
+          <button
+            onClick={() => { setActiveTab('review'); setError(null); }}
+            className={`
+              flex-1 flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg
+              text-sm font-medium transition-all duration-200
+              ${activeTab === 'review'
+                ? 'bg-accent text-white shadow-md'
+                : 'text-text-secondary hover:text-text-primary hover:bg-elevated'
+              }
+            `}
+          >
+            <FileCode2 className="w-4 h-4" />
+            Review
           </button>
           <button
             onClick={() => { setActiveTab('local'); setError(null); }}
@@ -384,6 +454,61 @@ export const DropZone = ({ onFileSelect, onGitClone, backendRepos, isBackendConn
                 Shallow clone
               </span>
             </div>
+          </div>
+        )}
+
+        {/* Review Submission Tab */}
+        {activeTab === 'review' && (
+          <div className="p-8 bg-surface border border-border-default rounded-3xl space-y-4">
+            <h2 className="text-xl font-semibold text-text-primary text-center">Submit for AI Review</h2>
+            <p className="text-sm text-text-secondary text-center">
+              Upload a ZIP, set language/context, and generate a structured review report.
+            </p>
+
+            <input
+              type="file"
+              accept=".zip"
+              onChange={handleReviewZipInput}
+              disabled={isReviewPreparing}
+              className="w-full text-sm text-text-secondary file:mr-3 file:px-4 file:py-2 file:rounded-lg file:border file:border-border-subtle file:bg-elevated file:text-text-primary"
+            />
+
+            <input
+              value={reviewLanguage}
+              onChange={(e) => setReviewLanguage(e.target.value)}
+              placeholder="Language (e.g. typescript, python, java)"
+              className="w-full px-4 py-3 bg-elevated border border-border-default rounded-xl text-text-primary"
+            />
+
+            <textarea
+              value={reviewContext}
+              onChange={(e) => setReviewContext(e.target.value)}
+              placeholder="Project context (optional)"
+              rows={4}
+              className="w-full px-4 py-3 bg-elevated border border-border-default rounded-xl text-text-primary resize-none"
+            />
+
+            <button
+              onClick={handleSubmitReview}
+              disabled={!onSubmitReview || isReviewPreparing || reviewFiles.length === 0}
+              className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-accent hover:bg-accent/90 text-white font-medium rounded-xl disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {isReviewPreparing ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  Preparing ZIP...
+                </>
+              ) : (
+                <>
+                  Submit Review
+                  <ArrowRight className="w-5 h-5" />
+                </>
+              )}
+            </button>
+
+            <p className="text-xs text-text-muted text-center">
+              {reviewFiles.length > 0 ? `${reviewFiles.length} files ready` : 'No files uploaded yet'}
+            </p>
           </div>
         )}
 

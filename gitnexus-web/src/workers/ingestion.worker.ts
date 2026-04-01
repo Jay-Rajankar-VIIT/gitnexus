@@ -25,6 +25,10 @@ import {
   mergeWithRRF,
   type HybridSearchResult,
 } from '../core/search';
+import { runAiReviewPipeline } from '../core/review/review-pipeline';
+import { normalizeAndDeduplicateFindings } from '../core/review/normalizer';
+import { synthesizeReviewReport } from '../core/review/report-synthesizer';
+import type { ReviewSubmissionRequest, ReviewSubmissionResult } from '../core/review/types';
 
 // Lazy import for Kuzu to avoid breaking worker if SharedArrayBuffer unavailable
 let kuzuAdapter: typeof import('../core/kuzu/kuzu-adapter') | null = null;
@@ -759,6 +763,38 @@ const workerApi = {
   },
 
   /**
+   * Submit code for AI review using a dedicated multi-pass review pipeline.
+   */
+  async submitReview(request: ReviewSubmissionRequest): Promise<ReviewSubmissionResult> {
+    if (!request.files || request.files.length === 0) {
+      throw new Error('No files provided for review.');
+    }
+
+    const snippetCap = 25;
+    const snippets = request.files
+      .filter((f) => f.path && typeof f.content === 'string')
+      .slice(0, snippetCap)
+      .map((f) => ({
+        filePath: f.path,
+        content: f.content.length > 8000 ? `${f.content.slice(0, 8000)}\n...` : f.content,
+      }));
+
+    const rawByCategory = await runAiReviewPipeline(
+      request.providerConfig,
+      {
+        language: request.language || 'unknown',
+        projectContext: request.projectContext,
+        snippets,
+      },
+      request.maxFindingsPerCategory ?? 12,
+    );
+
+    const findings = normalizeAndDeduplicateFindings(rawByCategory);
+    const report = synthesizeReviewReport(findings);
+    return { report };
+  },
+
+  /**
    * Enrich community clusters using LLM
    */
   async enrichCommunities(
@@ -895,4 +931,3 @@ Comlink.expose(workerApi);
 
 // TypeScript type for the exposed API (used by the hook)
 export type IngestionWorkerApi = typeof workerApi;
-

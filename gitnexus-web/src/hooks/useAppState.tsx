@@ -12,6 +12,7 @@ import { loadSettings, getActiveProviderConfig, saveSettings } from '../core/llm
 import type { AgentMessage } from '../core/llm/agent';
 import { DEFAULT_VISIBLE_EDGES, type EdgeType } from '../lib/constants';
 import { runCypherQuery, getBackendUrl } from '../services/backend';
+import type { ReviewSubmissionRequest, SynthesizedReviewReport } from '../core/review/types';
 
 export type ViewMode = 'onboarding' | 'loading' | 'exploring';
 export type RightPanelTab = 'code' | 'chat';
@@ -151,6 +152,9 @@ interface AppState {
   sendChatMessage: (message: string) => Promise<void>;
   stopChatResponse: () => void;
   clearChat: () => void;
+  submitReview: (request: Omit<ReviewSubmissionRequest, 'providerConfig'>) => Promise<void>;
+  reviewReport: SynthesizedReviewReport | null;
+  isReviewRunning: boolean;
 
   // Code References Panel
   codeReferences: CodeReference[];
@@ -292,6 +296,8 @@ export const AppStateProvider = ({ children }: { children: ReactNode }) => {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [isChatLoading, setIsChatLoading] = useState(false);
   const [currentToolCalls, setCurrentToolCalls] = useState<ToolCallInfo[]>([]);
+  const [reviewReport, setReviewReport] = useState<SynthesizedReviewReport | null>(null);
+  const [isReviewRunning, setIsReviewRunning] = useState(false);
 
   // Code References Panel state
   const [codeReferences, setCodeReferences] = useState<CodeReference[]>([]);
@@ -991,6 +997,59 @@ export const AppStateProvider = ({ children }: { children: ReactNode }) => {
     setAgentError(null);
   }, []);
 
+  const submitReview = useCallback(async (
+    request: Omit<ReviewSubmissionRequest, 'providerConfig'>,
+  ): Promise<void> => {
+    const config = getActiveProviderConfig();
+    if (!config) {
+      setAgentError('Please configure an LLM provider in settings');
+      return;
+    }
+    const api = apiRef.current;
+    if (!api) {
+      setAgentError('Worker not initialized');
+      return;
+    }
+
+    setIsReviewRunning(true);
+    setAgentError(null);
+    try {
+      const { report } = await api.submitReview({
+        ...request,
+        providerConfig: config,
+      });
+      setReviewReport(report);
+      const reportMessage: ChatMessage = {
+        id: `assistant-review-${Date.now()}`,
+        role: 'assistant',
+        content: report.markdown,
+        timestamp: Date.now(),
+      };
+      setChatMessages(prev => [...prev, reportMessage]);
+      setCodePanelOpen(true);
+
+      // add line-level references for findings
+      for (const finding of report.findings.slice(0, 100)) {
+        const resolvedPath = resolveFilePath(finding.filePath);
+        if (!resolvedPath) continue;
+        addCodeReference({
+          filePath: resolvedPath,
+          startLine: finding.startLine,
+          endLine: finding.endLine,
+          nodeId: findFileNodeId(resolvedPath),
+          label: 'File',
+          name: resolvedPath.split('/').pop() ?? resolvedPath,
+          source: 'ai',
+        });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setAgentError(message);
+    } finally {
+      setIsReviewRunning(false);
+    }
+  }, [resolveFilePath, findFileNodeId, addCodeReference]);
+
   const removeCodeReference = useCallback((id: string) => {
     setCodeReferences(prev => {
       const ref = prev.find(r => r.id === id);
@@ -1115,6 +1174,9 @@ export const AppStateProvider = ({ children }: { children: ReactNode }) => {
     sendChatMessage,
     stopChatResponse,
     clearChat,
+    submitReview,
+    reviewReport,
+    isReviewRunning,
     // Code References Panel
     codeReferences,
     isCodePanelOpen,
@@ -1145,4 +1207,3 @@ export const useAppState = (): AppState => {
   }
   return context;
 };
-
